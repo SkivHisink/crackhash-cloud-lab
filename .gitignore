@@ -1,0 +1,25 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Secrets are generated per environment and never committed
+secrets.env
+*.tfvars
+!*.tfvars.example
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+*.pem
+*.key
+key.json
+kubeconfig*
+!kubeconfig*.example
+!kubeconfig.tftpl
+
+# Generated access bundles and backend configs
+out/
+backend.hcl

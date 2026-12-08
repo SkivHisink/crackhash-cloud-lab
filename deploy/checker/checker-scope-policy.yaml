@@ -1,0 +1,36 @@
+# RBAC cannot say "only namespaces named chk-*". This admission policy can: whatever the checker's
+# ServiceAccount does with namespaces, role bindings, quotas and limit ranges must stay inside chk-*.
+# Even a compromised checker cannot grant itself access to a student namespace or delete one.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: crackhash-checker-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["namespaces", "resourcequotas", "limitranges"]
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: only-the-checker
+      expression: "request.userInfo.username == 'system:serviceaccount:crackhash-checker:checker'"
+  validations:
+    - expression: >-
+        request.resource.resource == 'namespaces'
+          ? request.name.startsWith('chk-')
+          : request.namespace.startsWith('chk-')
+      messageExpression: "'the checker may only manage chk-* namespaces, not ' + (request.resource.resource == 'namespaces' ? request.name : request.namespace)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: crackhash-checker-scope
+spec:
+  policyName: crackhash-checker-scope
+  validationActions: ["Deny"]

@@ -1,0 +1,27 @@
+# Lab 1: manager + one worker talking over HTTP, state in memory.
+#   docker compose -f deploy/compose/lab1/docker-compose.yml up --build -d
+#   curl -X POST localhost:8080/api/hash/crack -H 'Content-Type: application/json' \
+#        -d '{"hash":"e2fc714c4727ee9395f324cd2e7f331f","maxLength":4}'
+name: crackhash-lab1
+
+services:
+  manager:
+    build:
+      context: ../../..
+      dockerfile: src/CrackHash.Manager/Dockerfile
+    image: crackhash-manager:dev
+    environment:
+      CrackHash__Storage: InMemory
+      CrackHash__Transport: Http
+      CrackHash__Http__WorkerUrls__0: http://worker:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  worker:
+    build:
+      context: ../../..
+      dockerfile: src/CrackHash.Worker/Dockerfile
+    image: crackhash-worker:dev
+    environment:
+      CrackHash__Transport: Http
+      CrackHash__ManagerUrl: http://manager:8080

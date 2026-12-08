@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CrackHash.Checker/CrackHash.Checker.csproj" />
+    <Project Path="src/CrackHash.Core/CrackHash.Core.csproj" />
+    <Project Path="src/CrackHash.Manager/CrackHash.Manager.csproj" />
+    <Project Path="src/CrackHash.Messaging/CrackHash.Messaging.csproj" />
+    <Project Path="src/CrackHash.Worker/CrackHash.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CrackHash.Checker.Tests/CrackHash.Checker.Tests.csproj" />
+    <Project Path="tests/CrackHash.Core.Tests/CrackHash.Core.Tests.csproj" />
+    <Project Path="tests/CrackHash.Manager.Tests/CrackHash.Manager.Tests.csproj" />
+  </Folder>
+</Solution>

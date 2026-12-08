@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Task sent by the manager to a worker: "brute-force part PartNumber of PartCount". -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:crackhash:task:v1"
+           targetNamespace="urn:crackhash:task:v1"
+           elementFormDefault="qualified">
+
+  <xs:element name="CrackHashManagerRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="RequestId" type="xs:string"/>
+        <xs:element name="PartNumber" type="xs:int"/>
+        <xs:element name="PartCount" type="xs:int"/>
+        <xs:element name="Hash" type="xs:string"/>
+        <xs:element name="MaxLength" type="xs:int"/>
+        <xs:element name="Alphabet">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="symbols" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

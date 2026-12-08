@@ -1,0 +1,107 @@
+# Lab 2: fault-tolerant CrackHash.
+#   MongoDB replica set (1 primary + 2 secondaries), RabbitMQ with durable queues on a volume,
+#   manager with transactional outbox, two workers with manual acks.
+#
+#   docker compose -f deploy/compose/lab2/docker-compose.yml up --build -d
+#   Failure drills (what the checker automates):
+#     docker compose -f ... stop manager      # results wait in the queue, picked up after start
+#     docker compose -f ... stop <primary>    # replica set elects a new primary
+#     docker compose -f ... restart rabbitmq  # persistent messages survive
+#     docker compose -f ... kill worker       # unacked task is redelivered to the other worker
+name: crackhash-lab2
+
+x-mongo: &mongo
+  image: mongo:8.0
+  command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+
+x-app-env: &app-env
+  Rabbit__Host: rabbitmq
+  Rabbit__User: crackhash
+  Rabbit__Password: ${RABBIT_PASSWORD:-crackhash-local-only}
+
+services:
+  mongo1:
+    <<: *mongo
+    hostname: mongo1
+    volumes: [mongo1:/data/db]
+  mongo2:
+    <<: *mongo
+    hostname: mongo2
+    volumes: [mongo2:/data/db]
+  mongo3:
+    <<: *mongo
+    hostname: mongo3
+    volumes: [mongo3:/data/db]
+
+  # One-shot: initiates the replica set (idempotent) and waits for a primary.
+  mongo-init:
+    image: mongo:8.0
+    restart: "no"
+    depends_on:
+      mongo1: { condition: service_healthy }
+      mongo2: { condition: service_healthy }
+      mongo3: { condition: service_healthy }
+    volumes:
+      - ./rs-init.js:/scripts/rs-init.js:ro
+    command: ["mongosh", "--host", "mongo1", "--quiet", "--file", "/scripts/rs-init.js"]
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    hostname: rabbitmq # node name (and thus the data directory) must stay stable across restarts
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: crackhash
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-crackhash-local-only}
+    ports:
+      - "127.0.0.1:15672:15672" # management UI, local only
+    volumes: [rabbitmq:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  manager:
+    build:
+      context: ../../..
+      dockerfile: src/CrackHash.Manager/Dockerfile
+    image: crackhash-manager:dev
+    restart: unless-stopped
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_started }
+    environment:
+      <<: *app-env
+      CrackHash__Storage: Mongo
+      CrackHash__Transport: Rabbit
+      CrackHash__PartCount: "4"
+      Mongo__ConnectionString: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  worker:
+    build:
+      context: ../../..
+      dockerfile: src/CrackHash.Worker/Dockerfile
+    image: crackhash-worker:dev
+    restart: unless-stopped
+    depends_on:
+      rabbitmq: { condition: service_started }
+    deploy:
+      replicas: 2
+    environment:
+      <<: *app-env
+      CrackHash__Transport: Rabbit
+      CrackHash__Threads: "2"
+
+volumes:
+  mongo1:
+  mongo2:
+  mongo3:
+  rabbitmq:

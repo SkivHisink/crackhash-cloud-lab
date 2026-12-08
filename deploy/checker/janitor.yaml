@@ -1,0 +1,34 @@
+# Deletes check namespaces older than 3 hours (a checker Job is killed after 2.5 hours at the latest).
+# Protects the grant when a checker dies before its own cleanup. Image: same as the checker.
+#   sed "s|\${CHECKER_IMAGE}|$CHECKER_IMAGE|" deploy/checker/janitor.yaml | kubectl apply -f -
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: check-janitor
+  namespace: crackhash-checker
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          serviceAccountName: checker
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: janitor
+              image: ${CHECKER_IMAGE}
+              args: ["--janitor", "--max-age-hours", "3"]
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (gitignored). Pseudonyms only: the name ↔ pseudonym table stays offline with the teacher.
+folder_id                 = "b1g..."
+checker_lockbox_secret_id = "e6q..." # terraform -chdir=infra/platform output -raw checker_lockbox_secret_id
+students                  = ["s01", "s02", "s03"]

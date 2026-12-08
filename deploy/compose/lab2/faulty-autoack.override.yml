@@ -1,0 +1,6 @@
+# Negative control: workers acknowledge tasks on delivery. The worker_killed drill MUST fail with this.
+#   docker compose -f deploy/compose/lab2/docker-compose.yml -f deploy/compose/lab2/faulty-autoack.override.yml up -d worker
+services:
+  worker:
+    environment:
+      CrackHash__Faults__AutoAck: "true"

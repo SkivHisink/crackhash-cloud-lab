@@ -1,0 +1,46 @@
+# Local (kind) equivalent of infra/students/checker.tf: checker namespace, ServiceAccount and the narrow ClusterRole.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crackhash-checker
+  labels:
+    crackhash.lab/role: checker
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: checker
+  namespace: crackhash-checker
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crackhash-checker
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create, delete, patch]
+  - apiGroups: [""]
+    resources: [resourcequotas, limitranges]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]
+    resourceNames: [admin]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crackhash-checker
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crackhash-checker
+subjects:
+  - kind: ServiceAccount
+    name: checker
+    namespace: crackhash-checker

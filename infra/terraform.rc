@@ -1,0 +1,12 @@
+# Terraform CLI config: install providers from the Yandex Cloud mirror (registry.terraform.io is not
+# reachable from some networks). Use it without touching the global config:
+#   export TF_CLI_CONFIG_FILE="$PWD/infra/terraform.rc"
+provider_installation {
+  network_mirror {
+    url     = "https://terraform-mirror.yandexcloud.net/"
+    include = ["registry.terraform.io/*/*"]
+  }
+  direct {
+    exclude = ["registry.terraform.io/*/*"]
+  }
+}

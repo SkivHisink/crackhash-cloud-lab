@@ -1,0 +1,17 @@
+# Lab 3 submission: what the checker deploys. Images are pinned by digest.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: crackhash-manager
+    newName: cr.yandex/crpd0glvikodh1p4a6n8/reference/manager
+    digest: sha256:2933d0a551b3b5cd4b7e5ae89ac2d4bb3a727d4ae19e54ef18aea7772a1a365f
+  - name: crackhash-worker
+    newName: cr.yandex/crpd0glvikodh1p4a6n8/reference/worker
+    digest: sha256:d479ce3e2d94f1a2cf3ebdda865aec605b71a8b556b1c8b9c0df44e132383811
+  # Course mirror (deploy/scripts/mirror-images.sh): no dependency on Docker Hub rate limits behind a shared NAT.
+  - name: mongo
+    newName: cr.yandex/crpd0glvikodh1p4a6n8/mirror/mongo
+  - name: rabbitmq
+    newName: cr.yandex/crpd0glvikodh1p4a6n8/mirror/rabbitmq

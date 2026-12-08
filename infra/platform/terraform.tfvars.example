@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+folder_id         = "b1g..."
+api_allowed_cidrs = ["203.0.113.0/24"] # university NAT + teacher
+
+# Small pilot (one group of 10-15 students):
+# nodes = {
+#   cores = 4, memory_gb = 8, core_fraction = 100,
+#   disk_type = "network-ssd", disk_size_gb = 32,
+#   preemptible = true, min = 1, max = 4, initial = 1
+# }

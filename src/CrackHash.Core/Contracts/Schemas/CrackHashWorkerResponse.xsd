@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Result sent by a worker back to the manager for one part of a request. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:crackhash:result:v1"
+           targetNamespace="urn:crackhash:result:v1"
+           elementFormDefault="qualified">
+
+  <xs:element name="CrackHashWorkerResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="RequestId" type="xs:string"/>
+        <xs:element name="PartNumber" type="xs:int"/>
+        <xs:element name="Answers">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="words" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

@@ -1,0 +1,226 @@
+# MongoDB replica set rs0: 3 members, keyFile authentication, one PVC per member.
+# Bootstrap (rs.initiate + users) is done by the sidecar of mongo-0 via the localhost exception,
+# so no credentials ever leave the namespace Secret.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  labels: { app.kubernetes.io/name: mongo }
+spec:
+  clusterIP: None # headless: stable DNS names mongo-0.mongo, mongo-1.mongo, ...
+  publishNotReadyAddresses: true # members must resolve each other before they are ready
+  selector: { app.kubernetes.io/name: mongo }
+  ports:
+    - name: mongodb
+      port: 27017
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mongo-bootstrap
+  labels: { app.kubernetes.io/name: mongo }
+data:
+  bootstrap.sh: |
+    #!/bin/sh
+    # Sidecar: only ordinal 0 bootstraps the replica set, the others just idle.
+    set -eu
+    if [ "${HOSTNAME##*-}" != "0" ]; then exec sleep infinity; fi
+    until mongosh --quiet --host localhost --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; do sleep 2; done
+    until mongosh --quiet --host localhost --file /bootstrap/bootstrap.js; do
+      echo "bootstrap failed, retrying in 5s"; sleep 5
+    done
+    exec sleep infinity
+  bootstrap.js: |
+    // Idempotent: safe to run on every restart of mongo-0.
+    const replicas = parseInt(process.env.MONGO_REPLICAS || "3", 10);
+    const rootUser = process.env.MONGO_ROOT_USERNAME;
+    const rootPwd = process.env.MONGO_ROOT_PASSWORD;
+    const appPwd = process.env.MONGO_APP_PASSWORD;
+    const admin = db.getSiblingDB("admin");
+
+    function tryAuth() {
+      try { return admin.auth(rootUser, rootPwd).ok === 1; } catch (e) { return false; }
+    }
+
+    function initiated() {
+      try { rs.status(); return true; } catch (e) {
+        if (e.codeName === "NotYetInitialized") return false;
+        throw e;
+      }
+    }
+
+    if (!tryAuth()) {
+      // Fresh cluster: no users yet, the localhost exception lets us initiate and create the first user.
+      if (!initiated()) {
+        for (let i = 1; i < replicas; i++) {
+          const host = `mongo-${i}.mongo:27017`;
+          for (;;) {
+            // new Mongo(): unlike connect(), it does not replace the global `db` used by rs.* helpers below
+            try { new Mongo(`mongodb://${host}/?directConnection=true`).getDB("admin").runCommand({ ping: 1 }); break; }
+            catch (e) { print(`waiting for ${host}: ${e.message}`); sleep(2000); }
+          }
+        }
+        const members = [...Array(replicas).keys()].map(i => ({ _id: i, host: `mongo-${i}.mongo:27017`, priority: i === 0 ? 2 : 1 }));
+        printjson(rs.initiate({ _id: "rs0", members }));
+      }
+      while (!db.hello().isWritablePrimary) { print("waiting to become primary"); sleep(1000); }
+      admin.createUser({ user: rootUser, pwd: rootPwd, roles: ["root"] });
+      print("root user created");
+      if (!tryAuth()) throw new Error("cannot authenticate as root after creating it");
+    }
+
+    const app = db.getSiblingDB("crackhash");
+    if (!app.getUser("crackhash")) {
+      app.createUser({ user: "crackhash", pwd: appPwd, roles: [{ role: "readWrite", db: "crackhash" }] });
+      print("application user created");
+    }
+
+    // Initial priority 2 only made mongo-0 the first primary; equal priorities avoid extra elections later.
+    const cfg = rs.conf();
+    if (cfg.members.some(m => m.priority !== 1)) {
+      cfg.members.forEach(m => { m.priority = 1; });
+      cfg.version += 1;
+      rs.reconfig(cfg);
+      print("member priorities equalised");
+    }
+    print("replica set bootstrap complete");
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  labels: { app.kubernetes.io/name: mongo }
+spec:
+  serviceName: mongo
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app.kubernetes.io/name: mongo }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mongo }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity: # spread members over nodes when there are several
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: mongo }
+      initContainers:
+        # 1. mongod refuses a keyfile readable by group/others; Secret volumes cannot give 0400 owned by uid 999.
+        # 2. A member identifies itself in the replica set config by its DNS name. When all members restart at once,
+        #    mongo-N.mongo may still point to the previous pod for a while: such a member starts as REMOVED and,
+        #    if every member did, nobody sends the heartbeat that would bring them back. Start mongod only once
+        #    the own name resolves to the own IP.
+        - name: keyfile
+          image: mongo:8.0
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+          command:
+            - sh
+            - -c
+            - |
+              cp /secret/MONGO_KEYFILE /keyfile/keyfile && chmod 0400 /keyfile/keyfile
+              i=0
+              while [ "$i" -lt 120 ]; do
+                set -- $(getent hosts "$HOSTNAME.mongo")
+                [ "${1:-}" = "$POD_IP" ] && exit 0
+                i=$((i + 1)); sleep 1
+              done
+              echo "$HOSTNAME.mongo does not resolve to $POD_IP after 120s, starting anyway" >&2
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: secret, mountPath: /secret, readOnly: true }
+            - { name: keyfile, mountPath: /keyfile }
+      containers:
+        - name: mongod
+          image: mongo:8.0
+          command:
+            - mongod
+            - --replSet=rs0
+            - --bind_ip_all
+            - --keyFile=/keyfile/keyfile
+            - --wiredTigerCacheSizeGB=0.25
+          ports:
+            - { name: mongodb, containerPort: 27017 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+          readinessProbe:
+            # Ready only as PRIMARY or SECONDARY: a member still in initial sync must not let a rollout move on.
+            exec: { command: ["mongosh", "--quiet", "--eval", "const h = db.hello(); quit(h.isWritablePrimary || h.secondary ? 0 : 1)"] }
+            periodSeconds: 10
+            timeoutSeconds: 8
+          livenessProbe:
+            tcpSocket: { port: 27017 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - { name: data, mountPath: /data/db }
+            - { name: keyfile, mountPath: /keyfile, readOnly: true }
+        - name: rs-bootstrap
+          image: mongo:8.0
+          command: ["sh", "/bootstrap/bootstrap.sh"]
+          env:
+            - { name: MONGO_REPLICAS, value: "3" }
+            - name: MONGO_ROOT_USERNAME
+              valueFrom: { secretKeyRef: { name: crackhash-secrets, key: MONGO_ROOT_USERNAME } }
+            - name: MONGO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: crackhash-secrets, key: MONGO_ROOT_PASSWORD } }
+            - name: MONGO_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: crackhash-secrets, key: MONGO_APP_PASSWORD } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: bootstrap, mountPath: /bootstrap, readOnly: true }
+      volumes:
+        - name: secret
+          secret:
+            secretName: crackhash-secrets
+            items: [{ key: MONGO_KEYFILE, path: MONGO_KEYFILE }]
+            defaultMode: 0440
+        - name: keyfile
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: bootstrap
+          configMap: { name: mongo-bootstrap }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 2Gi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mongo
+  labels: { app.kubernetes.io/name: mongo }
+spec:
+  maxUnavailable: 1 # never voluntarily lose the majority
+  selector:
+    matchLabels: { app.kubernetes.io/name: mongo }

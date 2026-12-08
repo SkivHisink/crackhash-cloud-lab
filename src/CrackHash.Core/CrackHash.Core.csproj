@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- XSD is the source of truth for the message contracts; regenerate classes with tools/gen-contracts.sh -->
+    <EmbeddedResource Include="Contracts\Schemas\*.xsd" />
+  </ItemGroup>
+
+</Project>
